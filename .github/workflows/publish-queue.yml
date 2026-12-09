@@ -1,0 +1,50 @@
+name: Publish APK queue
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish queued APKs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          UA="Mozilla/5.0 (Linux; Android 13; vivo V2420) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36"
+          QUEUE=".github/publish-queue.json"
+          COUNT=$(jq length "$QUEUE")
+          echo "Queue has $COUNT apps"
+          for i in $(seq 0 $((COUNT-1))); do
+            SLUG=$(jq -r ".[$i].slug" "$QUEUE")
+            PKG=$(jq -r ".[$i].package" "$QUEUE")
+            VER=$(jq -r ".[$i].version" "$QUEUE")
+            TAG=$(jq -r ".[$i].tag" "$QUEUE")
+            TITLE=$(jq -r ".[$i].title" "$QUEUE")
+            echo "=== $PKG $VER (tag $TAG) ==="
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              echo "release $TAG already exists, skipping"
+              continue
+            fi
+            URL="https://apkcombo.com/$SLUG/$PKG/download/apk"
+            APK="$PKG-$VER.apk"
+            curl -s -L -A "$UA" -c cookies.txt "$URL" -o page.html
+            TOKEN=$(grep -o 'name="soqplay_download_file" value="[a-f0-9]\{32,\}"' page.html | head -1 | sed 's/.*value="//;s/"//')
+            if [ -z "$TOKEN" ]; then
+              echo "no download token for $PKG, skipping"
+              continue
+            fi
+            curl -s -L -A "$UA" --max-time 1800 -b cookies.txt -e "$URL" -d "soqplay_download_file=$TOKEN" "$URL" -o "$APK" || { echo "download failed for $PKG"; continue; }
+            ls -lh "$APK"
+            file "$APK"
+            if ! file "$APK" | grep -q -E "Zip archive|Android package"; then
+              echo "not an APK, skipping $PKG"
+              rm -f "$APK"
+              continue
+            fi
+            gh release create "$TAG" "$APK" --title "$TITLE" --notes "" || { echo "release failed for $TAG"; continue; }
+            echo "released $TAG"
+            rm -f "$APK" page.html cookies.txt
+          done
+          echo "Queue done"
