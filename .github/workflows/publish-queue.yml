@@ -51,7 +51,7 @@ jobs:
               echo "no download token for $PKG, skipping"
               continue
             fi
-            curl -s -L -A "$UA" -b cookies.txt -e "https://apkcombo.com/$SLUG/$PKG/download/apk" "https://apkcombo.com/dl/$PKG/$TOKEN" -o "$APK"
+            curl -s -L -A "$UA" --max-time 1800 -b cookies.txt -e "$URL" -d "soqplay_download_file=$TOKEN" "$URL" -o "$APK"
             ls -lh "$APK"
             file "$APK"
             if ! file "$APK" | grep -q -E "Zip archive|Android package"; then
